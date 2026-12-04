@@ -10,7 +10,7 @@ sits between them: it listens to `hr_payroll.payroll_run_approved`, `payroll_run
 `hr_expense.report_approved` and `advance_approved`, `hr_loan.loan_disbursed`, and `hr_insurance.premium_accrued` and `premium_paid`, and hands each event to the ledger, which turns it into an entry by its versioned posting rules. Install it only when you want
 both. Written in Rust.
 """
-authors = [{ name = "Aether", email = "hello@aether.local" }]
+authors = [{ name = "Börje's Tech", email = "info@borjestech.com" }]
 dependencies = ["gl", "hr_payroll", "hr_expense", "hr_loan", "hr_insurance"]
 capabilities = ["events::subscribe", "plugins::call"]
 access_models = []

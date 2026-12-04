@@ -14,7 +14,7 @@ by someone other than the person who drafted it. Cancelling undoes the matches a
 outstanding documents and party statements read what is open from the ledger. Single currency, like the ledger.
 Written in Rust. See docs/design.md in this plugin (gl_payment/docs/design.md).
 """
-authors = [{ name = "Aether", email = "hello@aether.local" }]
+authors = [{ name = "Börje's Tech", email = "info@borjestech.com" }]
 dependencies = ["gl", "number_sequence"]
 capabilities = ["db::query", "db::mutate", "db::transaction", "plugins::call", "events::emit"]
 access_models = [

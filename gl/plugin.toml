@@ -14,7 +14,7 @@ event twice is one entry. Credits against a control account (what an employee is
 allocation rows, and the open amount of a line is derived from them.
 Single currency in this version. Written in Rust. 
 """
-authors = [{ name = "Aether", email = "hello@aether.local" }]
+authors = [{ name = "Börje's Tech", email = "info@borjestech.com" }]
 dependencies = ["currency"]
 capabilities = ["db::query", "db::mutate", "db::transaction", "plugins::call"]
 access_models = [
