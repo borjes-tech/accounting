@@ -5,6 +5,7 @@ version = 4
 [[package]]
 name = "aether-sdk"
 version = "0.1.0"
+source = "git+https://github.com/Dawdaborje/aether_sdk_rs#bb6af90088456de9353e4ebfbbfe0e798f7f0f6d"
 dependencies = [
  "base64",
  "chrono",

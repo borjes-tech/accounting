@@ -8,7 +8,7 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-aether-sdk = { path = "../../../sdks/rust" }
+aether-sdk = { git = "https://github.com/Dawdaborje/aether_sdk_rs" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
