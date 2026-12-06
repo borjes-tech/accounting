@@ -74,4 +74,4 @@ The members of the workspace are declared in [`workspace.toml`](./workspace.toml
 
 ## Status
 
-Version 0.0.1. Licensed under the Apache License 2.0, see [`LICENSE`](./LICENSE).
+Version 0.0.1. Licensed under the GNU AGPL v3, see [`LICENSE`](./LICENSE).
