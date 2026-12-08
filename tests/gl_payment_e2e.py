@@ -14,6 +14,7 @@ ap.add_argument("--base", default="http://localhost:7890")
 ap.add_argument("--year", type=int, default=2026)
 ap.add_argument("--org", default="acct_test")
 ap.add_argument("--password", default="Test-pass-123")
+ap.add_argument("--company", default="Acct Test Co", help="the company every step works in (made when missing)")
 ap.add_argument("-v", action="store_true")
 args = ap.parse_args()
 RUN = secrets.token_hex(3)
@@ -26,10 +27,14 @@ class Session:
         self.cookies = {"aether_csrf": secrets.token_hex(16)}
         self.name = username
         self.post("/api/auth/login", {"username": username, "password": args.password})
-        self.post("/api/auth/org", {"org": args.org})
+        try:
+            self.post("/api/auth/org", {"org": args.org})
+        except Failed as failure:
+            if failure.status != 404:  # a single-organization server has no organization to choose
+                raise
 
-    def post(self, path, body):
-        request = urllib.request.Request(args.base + path, data=json.dumps(body).encode(), method="POST")
+    def post(self, path, body, method="POST"):
+        request = urllib.request.Request(args.base + path, data=json.dumps(body).encode(), method=method)
         request.add_header("content-type", "application/json")
         request.add_header("origin", args.base)
         request.add_header("x-csrf-token", self.cookies["aether_csrf"])
@@ -90,6 +95,17 @@ def d(value):
 
 Y = args.year
 owner, clerk, acc_a, acc_b = (Session(u) for u in ("acct_owner", "acct_clerk", "acct_a", "acct_b"))
+# Every record is kept per company: everyone works in the same one, whichever they were last in.
+companies = owner.call("company", "list_companies", {})["rows"]
+company = next((x for x in companies if x.get("name") == args.company), None) or owner.call("company", "create_company", {"name": args.company, "currency_code": "USD"})
+members = {m["display_name"]: m["id"] for m in owner.call("company", "list_company_members", {})}
+for person in (owner, clerk, acc_a, acc_b):
+    try:
+        owner.call("company", "assign_company_user", {"company": company["id"], "user": members[person.name]})
+    except Failed as failure:
+        if "already has access" not in json.dumps(failure.data):
+            raise
+    person.post("/api/ui/company", {"id": company["id"]}, method="PUT")
 
 print("setup")
 try:
@@ -107,7 +123,7 @@ for code, name, kind, control in [
     if code not in codes:
         owner.call("gl", "create_account", {"code": code, "name": name, "kind": kind, "is_control": control})
 journals = {j["code"] for j in owner.call("gl", "list_journals")}
-for code, name, kind, prefix in [("BANK", "Bank", "bank", "BNK"), ("OPEN", "Opening", "general", "OPN"), ("SAL", "Sales", "general", "SAL"),
+for code, name, kind, prefix in [("BANK", "Bank", "bank", "BKT"), ("OPEN", "Opening", "general", "OPN"), ("SAL", "Sales", "general", "SAL"),
                                  ("PUR", "Purchases", "purchase", "PUR"), ("STK", "Stock", "general", "STK")]:
     if code not in journals:
         owner.call("gl", "create_journal", {"code": code, "name": name, "kind": kind, "prefix": prefix})
@@ -120,7 +136,7 @@ if "Main bank" not in methods:
     methods["Main bank"] = owner.call("gl_payment", "create_method", {"name": "Main bank", "kind": "bank", "account": "1000", "journal": "BANK"})["id"]
 settings = owner.call("gl_payment", "setup_payments", {"receivable_account": "1100", "payable_account": "2100", "receivable_term": terms["Net 30"], "payable_term": terms["Net 30"]})
 check("settings saved with four eyes on outgoing payments", settings["four_eyes_out"] is True)
-refused("a clerk cannot change the settings", lambda: clerk.call("gl_payment", "setup_payments", {"receivable_account": "1100", "payable_account": "2100"}), ["gl.gl_admin"])
+refused("a clerk cannot change the settings", lambda: clerk.call("gl_payment", "setup_payments", {"receivable_account": "1100", "payable_account": "2100"}), ["gl.gl_admin", "Ledger administrator"])
 refused("a control account cannot be a payment method", lambda: owner.call("gl_payment", "create_method", {"name": f"bad {RUN}", "account": "1100", "journal": "BANK"}), ["control"])
 BANK = methods["Main bank"]
 
@@ -164,7 +180,7 @@ refused("a document in another currency is refused", lambda: owner.call("gl_paym
 
 print("2. a part payment: drafted by the clerk, confirmed by an accountant")
 p1 = clerk.call("gl_payment", "create_payment", {"direction": "in", "party": C, "method": BANK, "date": f"{Y}-10-02", "amount": "600.00", "reference": "wire 1", "applies": [{"document": inv1["id"], "amount": "600.00"}]})["payment"]
-refused("the clerk cannot confirm", lambda: clerk.call("gl_payment", "confirm_payment", {"id": p1["id"]}), ["gl.gl_accountant"])
+refused("the clerk cannot confirm", lambda: clerk.call("gl_payment", "confirm_payment", {"id": p1["id"]}), ["gl.gl_accountant", "Accountant"])
 done = acc_a.call("gl_payment", "confirm_payment", {"id": p1["id"]})["payment"]
 check("confirmed and numbered from number_sequence", done["state"] == "confirmed" and done["number"].startswith(f"PAY-IN-{Y}-"), done)
 check("invoice open 400", open_of(inv1["id"], "receivable", C) == Decimal("400.00"))
@@ -239,8 +255,6 @@ if not units:
     owner.call("uom", "seed_units", {})
     units = owner.call("uom", "list_units", {})["rows"]
 unit = next((u for u in units if u.get("code") in ("unit", "units", "pcs", "ea", "each")), units[0])
-companies = owner.call("company", "list_companies", {})["rows"]
-company = next((x for x in companies if x.get("name") == "Acct Test Co"), None) or owner.call("company", "create_company", {"name": "Acct Test Co", "currency_code": "USD"})
 customer = owner.call("party", "create_organization", {"name": f"Customer {RUN}"})
 category = owner.call("erp_item", "create_category", {"code": f"cat{RUN}", "name": f"Goods {RUN}", "valuation_method": "average"})
 item = owner.call("erp_item", "create_item", {"code": f"item{RUN}", "name": f"Widget {RUN}", "uom": unit["id"], "category": category["id"]})
@@ -272,6 +286,10 @@ if found:
     check("paying it settles it in gl_payment and in the ledger", open_of(found["document"], "receivable", customer["id"]) == 0 and ledger_open("1100", customer["id"]) == 0, ledger_open("1100", customer["id"]))
 tb = owner.call("gl", "trial_balance_report")
 check("the trial balance still balances", d(tb.get("total_debit", tb.get("debit", 0))) == d(tb.get("total_credit", tb.get("credit", 0))), {k: v for k, v in tb.items() if k != "rows"})
+bs = owner.call("gl", "balance_sheet_report", {"as_of": f"{Y}-12-31"})
+check("the balance sheet balances", bs["balanced"] and d(bs["total_assets"]) == d(bs["total_liabilities_and_equity"]), {k: v for k, v in bs.items() if k not in ("assets", "liabilities", "equity")})
+pl = owner.call("gl", "income_statement_report", {"from": "2000-01-01", "to": f"{Y}-12-31"})  # every entry, as the balance sheet counts
+check("the income statement's profit is the balance sheet's unclosed profit", d(pl["net_profit"]) == d(bs["unclosed_profit"]), (pl["net_profit"], bs["unclosed_profit"]))
 
 passed = sum(1 for _, ok in results if ok)
 print(f"\n{passed}/{len(results)} checks passed (run {RUN})")

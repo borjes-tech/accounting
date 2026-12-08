@@ -1,8 +1,9 @@
-//! Reports over the immutable lines: trial balance, general ledger, journal listing, chain check.
+//! Reports over the immutable lines: trial balance, income statement, balance sheet, general ledger, journal
+//! listing, chain check.
 
 use std::collections::BTreeMap;
 
-use aether_sdk::dates::format_date;
+use aether_sdk::dates::{format_date, Datelike};
 use aether_sdk::db::{Figure, Filter};
 use aether_sdk::decimal::Decimal;
 use aether_sdk::prelude::*;
@@ -62,20 +63,27 @@ fn date_filter(range: &Range) -> Result<Filter> {
     Ok(filter)
 }
 
-fn trial_balance(range: Range) -> Result<Value> {
-    require_reader()?;
-    let rows = db::find::<Record>("gl_line")
-        .matching(date_filter(&range)?)
-        .aggregate(&["account"], &[("debit", Figure::sum("debit")), ("credit", Figure::sum("credit"))])?;
-    let accounts: Vec<Record> = db::find("gl_account").order_by("code").limit(1000).all()?;
-    let mut by_id: BTreeMap<String, (Decimal, Decimal)> = BTreeMap::new();
+/// Debit and credit per account id.
+type Totals = BTreeMap<String, (Decimal, Decimal)>;
+
+fn accounts() -> Result<Vec<Record>> {
+    db::find("gl_account").order_by("code").limit(1000).all()
+}
+
+/// Debit and credit per account over the lines the filter keeps, each group carrying the sum of everything under it.
+fn account_totals(filter: Filter, accounts: &[Record]) -> Result<Totals> {
+    let rows = db::find::<Record>("gl_line").matching(filter).aggregate(&["account"], &[("debit", Figure::sum("debit")), ("credit", Figure::sum("credit"))])?;
+    let mut by_id = Totals::new();
     for row in &rows {
         let id = row["account"].as_str().unwrap_or_default().to_string();
         let entry = by_id.entry(id).or_insert((zero(), zero()));
         entry.0 = entry.0 + amount_of(&row["debit"])?;
         entry.1 = entry.1 + amount_of(&row["credit"])?;
     }
-    // Groups show the sum of everything under them.
+    Ok(roll_up(accounts, by_id))
+}
+
+fn roll_up(accounts: &[Record], by_id: Totals) -> Totals {
     let parent_of: BTreeMap<String, String> = accounts.iter().filter_map(|a| Some((text(a, "id")?.to_string(), text(a, "parent")?.to_string()))).collect();
     let mut rolled = by_id.clone();
     for (id, (debit, credit)) in &by_id {
@@ -92,6 +100,102 @@ fn trial_balance(range: Range) -> Result<Value> {
             }
         }
     }
+    rolled
+}
+
+/// The accounts of one kind with their balance on the side that kind normally sits (debit for assets and expenses,
+/// credit for the rest), and the total of the accounts that are not groups, so nothing is counted twice.
+fn section(accounts: &[Record], totals: &Totals, kind: &str) -> Result<(Vec<Value>, Decimal)> {
+    let debit_side = matches!(kind, "asset" | "expense");
+    let mut rows = Vec::new();
+    let mut total = zero();
+    for account in accounts.iter().filter(|a| text(a, "kind") == Some(kind)) {
+        let Some((debit, credit)) = totals.get(id_of(account)?) else { continue };
+        let amount = if debit_side { *debit - *credit } else { *credit - *debit };
+        if account.get("is_group") != Some(&json!(true)) {
+            total = total + amount;
+        }
+        rows.push(json!({ "code": account["code"], "name": account["name"], "is_group": account["is_group"], "parent": account["parent"], "amount": amount }));
+    }
+    Ok((rows, total))
+}
+
+/// Every section's rows in one list, each saying which section it is in, for the page's table.
+fn rows_of(sections: &[(&str, &[Value])]) -> Vec<Value> {
+    sections.iter().flat_map(|(label, rows)| rows.iter().map(move |row| {
+        let mut row = row.clone();
+        row["section"] = json!(label);
+        row
+    })).collect()
+}
+
+fn income_statement_of(accounts: &[Record], totals: &Totals) -> Result<Value> {
+    let (income, total_income) = section(accounts, totals, "income")?;
+    let (expenses, total_expenses) = section(accounts, totals, "expense")?;
+    let rows = rows_of(&[("Income", &income), ("Expenses", &expenses)]);
+    Ok(json!({ "income": income, "total_income": total_income, "expenses": expenses, "total_expenses": total_expenses, "net_profit": total_income - total_expenses, "rows": rows }))
+}
+
+/// Income and expense are never closed into equity by an entry, so the profit to date is shown as its own equity
+/// line; the sheet balances whenever the ledger does.
+fn balance_sheet_of(accounts: &[Record], totals: &Totals) -> Result<Value> {
+    let (assets, total_assets) = section(accounts, totals, "asset")?;
+    let (liabilities, total_liabilities) = section(accounts, totals, "liability")?;
+    let (equity, total_equity_accounts) = section(accounts, totals, "equity")?;
+    let profit = section(accounts, totals, "income")?.1 - section(accounts, totals, "expense")?.1;
+    let total_equity = total_equity_accounts + profit;
+    let profit_row = [json!({ "code": "", "name": "Profit not yet closed to equity", "is_group": false, "amount": profit })];
+    let rows = rows_of(&[("Assets", &assets), ("Liabilities", &liabilities), ("Equity", &equity), ("Equity", &profit_row)]);
+    Ok(json!({
+        "rows": rows,
+        "assets": assets, "total_assets": total_assets,
+        "liabilities": liabilities, "total_liabilities": total_liabilities,
+        "equity": equity, "unclosed_profit": profit, "total_equity": total_equity,
+        "total_liabilities_and_equity": total_liabilities + total_equity,
+        "balanced": total_assets == total_liabilities + total_equity,
+    }))
+}
+
+/// Income and expenses over a range of dates; without a start, from the first of January of this year.
+fn income_statement(mut range: Range) -> Result<Value> {
+    require_reader()?;
+    if range.from.is_none() {
+        // shortcut: the fiscal year is taken as the calendar year (true in The Gambia); read it from the periods if a client's year starts elsewhere.
+        range.from = Some(format!("{}-01-01", today_date()?.year()));
+    }
+    let accounts = accounts()?;
+    let totals = account_totals(date_filter(&range)?, &accounts)?;
+    let mut out = income_statement_of(&accounts, &totals)?;
+    out["from"] = json!(range.from);
+    out["to"] = json!(range.to);
+    Ok(out)
+}
+
+#[derive(Deserialize, Default)]
+struct AsOf {
+    /// The last day counted; today when omitted.
+    #[serde(default)]
+    as_of: Option<String>,
+}
+
+/// Assets, liabilities and equity at the end of a day, from every line up to it.
+fn balance_sheet(input: AsOf) -> Result<Value> {
+    require_reader()?;
+    let as_of = match input.as_of {
+        Some(day) => aether_sdk::dates::parse_date(&day)?,
+        None => today_date()?,
+    };
+    let accounts = accounts()?;
+    let totals = account_totals(Filter::lte("date", format_date(as_of)), &accounts)?;
+    let mut out = balance_sheet_of(&accounts, &totals)?;
+    out["as_of"] = json!(format_date(as_of));
+    Ok(out)
+}
+
+fn trial_balance(range: Range) -> Result<Value> {
+    require_reader()?;
+    let accounts = accounts()?;
+    let rolled = account_totals(date_filter(&range)?, &accounts)?;
     let (mut total_debit, mut total_credit) = (zero(), zero());
     let mut out = Vec::new();
     for account in &accounts {
@@ -261,6 +365,14 @@ handler! {
         trial_balance(input.unwrap_or_default())
     }
 
+    fn income_statement_report(input: Option<Range>) -> Value {
+        income_statement(input.unwrap_or_default())
+    }
+
+    fn balance_sheet_report(input: Option<AsOf>) -> Value {
+        balance_sheet(input.unwrap_or_default())
+    }
+
     fn general_ledger_report(input: Ledger) -> Value {
         general_ledger(input)
     }
@@ -271,5 +383,67 @@ handler! {
 
     fn verify_chain(input: Option<Verify>) -> Value {
         verify(input.unwrap_or_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn acct(id: &str, kind: &str, parent: &str, is_group: bool) -> Record {
+        json!({ "id": id, "code": id, "name": id, "kind": kind, "parent": if parent.is_empty() { Value::Null } else { json!(parent) }, "is_group": is_group })
+    }
+
+    fn d(text: &str) -> Decimal {
+        Decimal::parse(text).unwrap().with_scale(2).unwrap()
+    }
+
+    /// Capital 1000 into the bank; a 500 sale; 200 of rent; 100 of depreciation against a contra asset.
+    fn ledger() -> (Vec<Record>, Totals) {
+        let accounts = vec![
+            acct("1", "asset", "", true),
+            acct("1020", "asset", "1", false),
+            acct("1590", "asset", "1", false),
+            acct("3000", "equity", "", false),
+            acct("4000", "income", "", false),
+            acct("6200", "expense", "", false),
+            acct("6700", "expense", "", false),
+        ];
+        let mut by_id = Totals::new();
+        by_id.insert("1020".into(), (d("1500"), d("200")));
+        by_id.insert("1590".into(), (d("0"), d("100")));
+        by_id.insert("3000".into(), (d("0"), d("1000")));
+        by_id.insert("4000".into(), (d("0"), d("500")));
+        by_id.insert("6200".into(), (d("200"), d("0")));
+        by_id.insert("6700".into(), (d("100"), d("0")));
+        let totals = roll_up(&accounts, by_id);
+        (accounts, totals)
+    }
+
+    #[test]
+    fn income_statement_nets_income_against_expenses() {
+        let (accounts, totals) = ledger();
+        let out = income_statement_of(&accounts, &totals).unwrap();
+        assert_eq!(out["total_income"], json!(d("500")));
+        assert_eq!(out["total_expenses"], json!(d("300")));
+        assert_eq!(out["net_profit"], json!(d("200")));
+    }
+
+    #[test]
+    fn balance_sheet_balances_with_unclosed_profit_and_skips_groups_in_totals() {
+        let (accounts, totals) = ledger();
+        let out = balance_sheet_of(&accounts, &totals).unwrap();
+        // Bank 1300 less accumulated depreciation 100; the group row shows 1200 but is not added again.
+        assert_eq!(out["total_assets"], json!(d("1200")));
+        assert_eq!(out["assets"][0]["amount"], json!(d("1200")));
+        assert_eq!(out["unclosed_profit"], json!(d("200")));
+        assert_eq!(out["total_equity"], json!(d("1200")));
+        assert_eq!(out["balanced"], json!(true));
+        // The page's table: the asset group and its two accounts, the capital, then the profit line.
+        let rows = out["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0]["section"], json!("Assets"));
+        assert_eq!(rows[4]["section"], json!("Equity"));
+        assert_eq!(rows[4]["amount"], json!(d("200")));
     }
 }

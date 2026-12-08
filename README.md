@@ -17,10 +17,12 @@
 | **Open items and payments** | Invoices and bills, payments in and out, matched against each other, with terms, aging and statements. |
 | **Modular** | `gl` never depends on HR or ERP. Bridges are optional and only forward events. |
 
+Several companies in one organization: each keeps its own data. See [the multi-company standard](../../docs/MULTI_COMPANY.md).
+
 ## What it covers
 
 **Ledger**
-Chart of accounts, journals, fiscal periods and control-account allocations. Trial balance, account ledger, journal listing and chain verification. One base currency in this version.
+Chart of accounts, journals, fiscal periods and control-account allocations. Trial balance, income statement, balance sheet, account ledger, journal listing and chain verification. One base currency in this version. Each company keeps its own books: ledger, numbering, periods, open items and payments are separate per company, and the reports show the company you are working in.
 
 **Posting**
 Versioned posting rules decide the accounts and amounts for each event name and payload.

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Double-entry ledger for one organization: chart of accounts, journals, fiscal periods, append-only entries with a hash chain, versioned posting rules for inbound events, and control-account allocations. Single currency (ledger `base_currency`). App route `/accounting`.
+Double-entry ledger, one per company (the plugin keeps its data per company, `[data] isolation = "company.company"`): chart of accounts, journals, fiscal periods, append-only entries with a hash chain, versioned posting rules for inbound events, and control-account allocations. Single currency (ledger `base_currency`). App route `/accounting`.
 
 ## Dependencies
 
@@ -43,7 +43,7 @@ Access rules seal `gl_entry` against update/delete after post (`rules/gl_entry.j
 
 **Allocations**: `allocate_lines`, `undo_allocation`, `auto_allocate_party`, `open_items_report`; for plugins that keep documents (`gl_payment`), which cannot read the ledger's tables: `line_details` (open amount and allocations of up to 200 lines) and `source_lines` (the lines on one account of the non-reversed entries posted for a document).
 
-**Reports** (`gl_reader`+): `get_ledger`, `list_accounts`, `list_journals`, `list_periods`, `list_posting_rules`, `get_entry`, `trial_balance_report`, `general_ledger_report`, `journal_listing_report`, `verify_chain`.
+**Reports** (`gl_reader`+): `get_ledger`, `list_accounts`, `list_journals`, `list_periods`, `list_posting_rules`, `get_entry`, `trial_balance_report`, `income_statement_report` (`from`, `to`; `from` defaults to 1 January this year), `balance_sheet_report` (`as_of`; profit not yet closed to equity is its own line), `general_ledger_report`, `journal_listing_report`, `verify_chain`.
 
 **Schedule**: `index_recent_entries` every 10m (fills missing `gl_line` rows, advances `indexed_seq`).
 

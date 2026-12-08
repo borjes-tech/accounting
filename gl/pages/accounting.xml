@@ -13,6 +13,51 @@
           <empty title="No entries" description="Entries appear when they are posted by an accountant or from an event."/>
         </view>
       </page>
+      <page title="Income statement">
+        <view type="dashboard" source="income_statement_report" cols="3">
+          <stat label="Income this year" field="total_income"/>
+          <stat label="Expenses this year" field="total_expenses"/>
+          <stat label="Net profit" field="net_profit"/>
+        </view>
+        <view type="list" source="income_statement_report">
+          <columns>
+            <column field="section" label="Section" fieldType="badge"/>
+            <column field="code" label="Account"/>
+            <column field="name" label="Name"/>
+            <column field="amount" label="Amount" fieldType="currency"/>
+          </columns>
+          <empty title="Nothing this year" description="Income and expenses appear here once entries are posted to them."/>
+        </view>
+      </page>
+      <page title="Balance sheet">
+        <view type="dashboard" source="balance_sheet_report" cols="3">
+          <stat label="Assets" field="total_assets"/>
+          <stat label="Liabilities" field="total_liabilities"/>
+          <stat label="Equity" field="total_equity"/>
+        </view>
+        <view type="list" source="balance_sheet_report">
+          <columns>
+            <column field="section" label="Section" fieldType="badge"/>
+            <column field="code" label="Account"/>
+            <column field="name" label="Name"/>
+            <column field="amount" label="Amount" fieldType="currency"/>
+          </columns>
+          <empty title="No balances yet" description="Accounts appear here once entries are posted to them."/>
+        </view>
+      </page>
+      <page title="Trial balance">
+        <view type="list" source="trial_balance_report">
+          <columns>
+            <column field="code" label="Account"/>
+            <column field="name" label="Name"/>
+            <column field="kind" label="Kind" fieldType="badge"/>
+            <column field="debit" label="Debit" fieldType="currency"/>
+            <column field="credit" label="Credit" fieldType="currency"/>
+            <column field="balance" label="Balance" fieldType="currency"/>
+          </columns>
+          <empty title="No balances yet" description="Accounts appear here once entries are posted to them."/>
+        </view>
+      </page>
     </notebook>
   </view>
 </page>

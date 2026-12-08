@@ -15,7 +15,7 @@ allocation rows, and the open amount of a line is derived from them.
 Single currency in this version. Written in Rust. 
 """
 authors = [{ name = "Börje's Tech", email = "info@borjestech.com" }]
-dependencies = ["currency"]
+dependencies = ["currency", "company"]
 capabilities = ["db::query", "db::mutate", "db::transaction", "plugins::call"]
 access_models = [
   { name = "gl_ledger", permissions = ["read", "write"] },
@@ -73,3 +73,7 @@ version = "0.1"
 [plugin.meta]
 kind = "addon"
 workspace = "accounting"
+
+# Each record belongs to the company it was made in (the `company` plugin provides the scope).
+[data]
+isolation = "company.company"

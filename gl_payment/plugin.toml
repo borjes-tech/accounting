@@ -63,3 +63,7 @@ version = "0.1"
 [plugin.meta]
 kind = "addon"
 workspace = "accounting"
+
+# Each record belongs to the company it was made in (the `company` plugin provides the scope).
+[data]
+isolation = "company.company"
