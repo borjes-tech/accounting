@@ -6,7 +6,7 @@
 #
 # Usage: python3 gl_payment_e2e.py [--base http://localhost:7890] [--org acct_test] [-v]
 # Every run uses fresh party ids, so it can run again on the same organization.
-import argparse, json, secrets, sys, urllib.error, urllib.request
+import argparse, json, secrets, sys, time, urllib.error, urllib.request
 from decimal import Decimal
 
 ap = argparse.ArgumentParser()
@@ -96,7 +96,7 @@ def d(value):
 Y = args.year
 owner, clerk, acc_a, acc_b = (Session(u) for u in ("acct_owner", "acct_clerk", "acct_a", "acct_b"))
 # Every record is kept per company: everyone works in the same one, whichever they were last in.
-companies = owner.call("company", "list_companies", {})["rows"]
+companies = owner.call("company", "list_companies", {"filter": {"name": args.company}})["rows"]
 company = next((x for x in companies if x.get("name") == args.company), None) or owner.call("company", "create_company", {"name": args.company, "currency_code": "USD"})
 members = {m["display_name"]: m["id"] for m in owner.call("company", "list_company_members", {})}
 for person in (owner, clerk, acc_a, acc_b):
@@ -105,7 +105,14 @@ for person in (owner, clerk, acc_a, acc_b):
     except Failed as failure:
         if "already has access" not in json.dumps(failure.data):
             raise
-    person.post("/api/ui/company", {"id": company["id"]}, method="PUT")
+    for attempt in range(60):
+        try:
+            person.post("/api/ui/company", {"id": company["id"]}, method="PUT")
+            break
+        except Failed:  # a new company's database is still being made
+            if attempt == 59:
+                raise
+            time.sleep(1)
 
 print("setup")
 try:

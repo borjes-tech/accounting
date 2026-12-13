@@ -189,8 +189,10 @@ pub fn post(posting: Posting) -> Result<Record> {
         .collect();
     let pairs: Vec<(String, &Line)> = lines.iter().map(|l| (l.account.clone(), l)).collect();
 
+    // Entries posted at once all aim for the next number and one wins each round, so a loser goes again for as long as
+    // others are getting through. shortcut: 64 rounds; a busier ledger needs the number assigned inside the database.
     let mut last_error: Option<Error> = None;
-    for _attempt in 0..4 {
+    for _attempt in 0..64 {
         let ledger_row = ledger()?;
         let journal = journal_by_code(&posting.journal)?;
         let last: Option<Record> = db::find("gl_entry").order_by("-seq").first()?;
@@ -262,6 +264,10 @@ pub fn post(posting: Posting) -> Result<Record> {
                     }
                 }
                 last_error = Some(error);
+                // Nothing else was posted since we looked, so this was no race: going again would fail the same way.
+                if self::ledger()?.get("seq").and_then(Value::as_i64).unwrap_or(0) < seq {
+                    break;
+                }
             }
         }
     }

@@ -10,6 +10,7 @@ Needs the users of gl_payment_e2e.py: acct_owner (gl.gl_admin) and acct_a (gl.gl
 """
 
 import argparse, json, secrets, sys, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 ap = argparse.ArgumentParser()
@@ -67,7 +68,13 @@ class Session:
         return answer
 
     def work_in(self, company):
-        return self.send("/api/ui/company", {"id": company["id"]}, method="PUT")
+        for attempt in range(60):
+            try:
+                return self.send("/api/ui/company", {"id": company["id"]}, method="PUT")
+            except Failed:  # a new company's database is still being made
+                if attempt == 59:
+                    raise
+                time.sleep(1)
 
 
 results = []
@@ -127,6 +134,24 @@ try:
     check("switching to the other company is refused", False, "was allowed")
 except Failed as failure:
     check("switching to the other company is refused", failure.status in (403, 404), failure)
+
+# Stock events arrive together, so entries are posted at the same moment: none may be lost to a number clash.
+owner.work_in(a)
+
+
+def attempt(n):
+    try:
+        return post("1.00", f"at once {n}")
+    except Failed as failure:
+        return failure
+
+
+with ThreadPoolExecutor(12) as pool:
+    answers = list(pool.map(attempt, range(12)))
+lost = [str(x.data) for x in answers if isinstance(x, Failed)]
+check("twelve entries posted at once are all posted", not lost, f"{len(lost)} lost, first: {lost[:1]}")
+numbers = [x["number"] for x in answers if not isinstance(x, Failed)]
+check("and no two have the same number", len(set(numbers)) == len(numbers), numbers)
 
 print(f"{sum(results)}/{len(results)} checks passed (run {RUN})")
 sys.exit(0 if all(results) else 1)

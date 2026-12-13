@@ -2,6 +2,11 @@
 
 Notable changes to the Aether Accounting plugins, newest first. Dates are commit dates.
 
+## 2026-12-13
+- `gl` 0.3.1: fix entries posted at the same moment being lost to a clash over the next number (8 of 12 in the test; stock events post this way).
+- Tests: wait for a new company to be ready, find it by name, and post twelve entries at once.
+- Workspace 0.0.2.
+
 ## 2026-11-05
 - Plugin descriptions rewritten in plain language.
 
